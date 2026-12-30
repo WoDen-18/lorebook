@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-upR3hQAHrqjUXcVd4jLmTjJcW5scCNXplb9FOHHvfN4='; style-src 'unsafe-inline'; font-src data:; img-src 'self' blob: data:; connect-src 'self' https://api.github.com; worker-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-3+ollwazQai3szedmeXBQJDGqBl19CARyynuzFNt4TI='; style-src 'unsafe-inline'; font-src data:; img-src 'self' blob: data:; connect-src 'self' https://api.github.com; worker-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <meta name="referrer" content="no-referrer">
 <meta name="robots" content="noindex">
@@ -100,7 +100,7 @@ input.code{letter-spacing:.35em;font-size:26px;text-align:center}input.code[maxl
 </head>
 <body>
 <div id="app"></div>
-<script>const APP_VERSION = '0794d28dffdc';
+<script>const APP_VERSION = 'a7bfacbb57a4';
 
 const HEADING = 'h1,h2,h3,h4,h5,h6,th,dt,summary,.lead,.sub,.title';
 const SMALL = new Set('a an the and but or nor for of in on at to by as from with into onto per via vs than'.split(' '));
@@ -334,8 +334,8 @@ const Box = (() => {
   const putPairing = async (b, code) => putOne(b, PAIRING, { login: b.login, token: b.token, key: b.key }, await codeKey(code, b.login), PAGE);
   async function joinWith(login, code) {
     const c = cleanCode(code); if (c.length !== 16) throw new Error('The code has 16 letters and digits.');
-    const r = await gh('', `/repos/${encodeURIComponent(login)}/${PAGE}/contents/${FILE}?ref=${PAIRING}`, { raw: true }); if (!r.ok) throw new Error('No code is waiting. In Lorebook on your Mac, press Pair a Phone.');
-    try { return await unseal(new Uint8Array(await r.arrayBuffer()), await codeKey(c, login), PAIRING); } catch { throw new Error('That is not the code. Check it and try again.'); }
+    const r = await gh('', `/repos/${encodeURIComponent(login)}/${PAGE}/contents/${FILE}?ref=${PAIRING}&fresh=${toB64(random(9)).replace(/\W/g, '')}`, { raw: true }); if (!r.ok) throw new Error('No code is waiting. In Lorebook on your Mac, press Pair a Phone.');
+    try { return await unseal(new Uint8Array(await r.arrayBuffer()), await codeKey(c, login), PAIRING); } catch (e) { throw e instanceof WrongKey ? new Error('That is not the newest code. Check it, or press Cancel Code on your Mac and then Pair a Phone for a new one.') : new Error('This phone could not open the code. Its iOS may be too old for Lorebook. (' + e.message + ')'); }
   }
   return { DATA, PAGE, WIKI, PHONE, PAIRING, FILE, useApi: u => { API = u; }, Refused, Unreachable, WrongKey, toB64, fromB64, hex, newKey, sealBytes, openBytes, seal, unseal, newCode, showCode, cleanCode, gh, must, putBlob, putTree, putOne, getOne, getBlob, drop, putPairing, joinWith, repo };
 })();
@@ -361,6 +361,7 @@ const NET = {
   async pic(k) { const sha = idx.pics[k], b = sha && await Box.getBlob(S.box, sha); if (!b) return null; const e = k.split('.').pop().toLowerCase(); return { type: { jpg: 'image/jpeg', svg: 'image/svg+xml' }[e] || 'image/' + e, data: (await Box.openBytes(b, S.box.key, 'picture:' + k)).buffer }; },
   async update() { try { const r = await navigator.serviceWorker.getRegistration(); await r?.update(); for (let i = 0; r && (r.installing || r.waiting) && i < 40; i++) await new Promise(f => setTimeout(f, 250)); } catch {} },
 };
+if (navigator.serviceWorker?.controller) navigator.serviceWorker.addEventListener('controllerchange', () => { if (!S.key && !syncing && !D.querySelector('.code')?.value) location.reload(); });
 navigator.serviceWorker?.register('sw.js', { updateViaCache: 'none' }).catch(() => {});
 
 const D = document, $ = id => D.getElementById(id), app = $('app'), svgNS = 'http://www.w3.org/2000/svg';
@@ -600,7 +601,7 @@ let anyway = false;
 function syncView() {
   if (syncing) return { head: bar(uniBtn()), body: [el('h1', {}, 'Sync'), el('p', { role: 'status' }, step)] };
   if (!S.key) {
-    const web = /iPhone|iPad/.test(navigator.userAgent) && !navigator.standalone && !anyway, code = el('input', { type: 'text', autocomplete: 'off', spellcheck: false, className: 'code', ...NET.code });
+    const web = /iPhone|iPad/.test(navigator.userAgent) && !navigator.standalone && !anyway, code = el('input', { type: 'text', autocomplete: 'off', spellcheck: false, className: 'code', ...NET.code }); code.setAttribute('autocorrect', 'off');
     const pair = async e => { e?.preventDefault(); b.disabled = true; try { await NET.pair(code.value); await keepS(); say(); sync(); } catch (x) { b.disabled = false; say(x.message); } }, b = el('button', { type: 'submit', className: 'main wide' }, 'Pair and Sync');
     return { foot: W ? undefined : null, head: bar(W ? uniBtn() : el('span', { style: 'font:600 21px var(--se);padding-left:8px' }, 'Lorebook')), body: web ? [el('h1', {}, 'Put Lorebook on Your Home Screen'), el('ol', { className: 'how' }, el('li', {}, 'Tap Share in Safari.'), el('li', {}, 'Choose Add to Home Screen.'), el('li', {}, 'Open Lorebook from your Home Screen and pair it there.')), el('p', { className: 'mut' }, 'Pages you write are kept with the app on your Home Screen, not with this Safari tab.'), btn('Use This Tab Instead', () => { anyway = true; draw(); }, 'wide')]
       : [el('h1', {}, 'Pair with Your Mac'), el('p', { className: 'mut' }, 'In Lorebook on your Mac, find Your Phone on the first screen and press Pair a Phone. Type its code here.'), view.wrong ? el('p', { role: 'alert' }, view.wrong) : null, el('form', { className: 'stack', onsubmit: pair }, el('label', { className: 'f' }, 'Code', code), b)] };
