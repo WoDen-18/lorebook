@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-3+ollwazQai3szedmeXBQJDGqBl19CARyynuzFNt4TI='; style-src 'unsafe-inline'; font-src data:; img-src 'self' blob: data:; connect-src 'self' https://api.github.com; worker-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-enVnlIsOaIkBMPQ+AE6opSU8KYmNFdTE0abZjx2CVfw='; style-src 'unsafe-inline'; font-src data:; img-src 'self' blob: data:; connect-src 'self' https://api.github.com; worker-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <meta name="referrer" content="no-referrer">
 <meta name="robots" content="noindex">
@@ -100,7 +100,7 @@ input.code{letter-spacing:.35em;font-size:26px;text-align:center}input.code[maxl
 </head>
 <body>
 <div id="app"></div>
-<script>const APP_VERSION = 'a7bfacbb57a4';
+<script>const APP_VERSION = 'e5b9ea1151fa';
 
 const HEADING = 'h1,h2,h3,h4,h5,h6,th,dt,summary,.lead,.sub,.title';
 const SMALL = new Set('a an the and but or nor for of in on at to by as from with into onto per via vs than'.split(' '));
@@ -288,6 +288,7 @@ const Box = (() => {
   async function openBytes(u, key, what) {
     try { return new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: u.subarray(0, 12), additionalData: enc.encode('lorebook:' + what) }, await aes(key), u.subarray(12))); } catch { throw new WrongKey('This was locked with a different key.'); }
   }
+  const sealText = async (data, key, what) => enc.encode(toB64(await seal(data, key, what)));
   const seal = async (data, key, what) => sealBytes(await through(enc.encode(JSON.stringify(data)), new CompressionStream('gzip')), key, what);
   const unseal = async (u8, key, what) => JSON.parse(dec.decode(await through(await openBytes(u8, key, what), new DecompressionStream('gzip'))));
 
@@ -323,11 +324,12 @@ const Box = (() => {
     const r = await gh(token, `${at}/refs/heads/${branch}`, { method: 'PATCH', body: { sha: c.sha, force: !!alone } });
     if (!r.ok) await must(await gh(token, `${at}/refs`, { method: 'POST', body: { ref: `refs/heads/${branch}`, sha: c.sha } }));
   }
+  const bytesOf = async r => { try { return fromB64(await r.text()); } catch { throw new WrongKey('This could not be read.'); } };
   const repo = (b, name = DATA) => `${b.login}/${name}`;
-  const putOne = async (b, branch, data, key = b.key, name = DATA) => putTree(b.token, repo(b, name), branch, { [FILE]: await putBlob(b.token, repo(b, name), await seal(data, key, branch)) }, 'Update', true);
+  const putOne = async (b, branch, data, key = b.key, name = DATA) => putTree(b.token, repo(b, name), branch, { [FILE]: await putBlob(b.token, repo(b, name), await sealText(data, key, branch)) }, 'Update', true);
   async function getOne(b, branch, { name = DATA, key = b.key, ref = branch } = {}) {
     const r = await gh(b.token, `/repos/${repo(b, name)}/contents/${FILE}?ref=${ref}`, { raw: true }); if (r.status === 404 || r.status === 409) return null;
-    if (!r.ok) throw new Unreachable(`GitHub answered ${r.status}. Try again in a few minutes.`); return unseal(new Uint8Array(await r.arrayBuffer()), key, branch);
+    if (!r.ok) throw new Unreachable(`GitHub answered ${r.status}. Try again in a few minutes.`); return unseal(await bytesOf(r), key, branch);
   }
   async function getBlob(b, sha) { const r = await gh(b.token, `/repos/${repo(b)}/git/blobs/${sha}`, { raw: true }); if (r.status === 404 || r.status === 409) return null; if (!r.ok) throw new Unreachable(`GitHub answered ${r.status}. Try again in a few minutes.`); return new Uint8Array(await r.arrayBuffer()); }
   const drop = (b, branch, name = DATA) => gh(b.token, `/repos/${repo(b, name)}/git/refs/heads/${branch}`, { method: 'DELETE' });
@@ -335,9 +337,9 @@ const Box = (() => {
   async function joinWith(login, code) {
     const c = cleanCode(code); if (c.length !== 16) throw new Error('The code has 16 letters and digits.');
     const r = await gh('', `/repos/${encodeURIComponent(login)}/${PAGE}/contents/${FILE}?ref=${PAIRING}&fresh=${toB64(random(9)).replace(/\W/g, '')}`, { raw: true }); if (!r.ok) throw new Error('No code is waiting. In Lorebook on your Mac, press Pair a Phone.');
-    try { return await unseal(new Uint8Array(await r.arrayBuffer()), await codeKey(c, login), PAIRING); } catch (e) { throw e instanceof WrongKey ? new Error('That is not the newest code. Check it, or press Cancel Code on your Mac and then Pair a Phone for a new one.') : new Error('This phone could not open the code. Its iOS may be too old for Lorebook. (' + e.message + ')'); }
+    try { return await unseal(await bytesOf(r), await codeKey(c, login), PAIRING); } catch (e) { throw e instanceof WrongKey ? new Error('That is not the newest code. Check it, or press Cancel Code on your Mac and then Pair a Phone for a new one.') : new Error('This phone could not open the code. Its iOS may be too old for Lorebook. (' + e.message + ')'); }
   }
-  return { DATA, PAGE, WIKI, PHONE, PAIRING, FILE, useApi: u => { API = u; }, Refused, Unreachable, WrongKey, toB64, fromB64, hex, newKey, sealBytes, openBytes, seal, unseal, newCode, showCode, cleanCode, gh, must, putBlob, putTree, putOne, getOne, getBlob, drop, putPairing, joinWith, repo };
+  return { DATA, PAGE, WIKI, PHONE, PAIRING, FILE, useApi: u => { API = u; }, Refused, Unreachable, WrongKey, toB64, fromB64, hex, newKey, sealBytes, openBytes, seal, sealText, unseal, newCode, showCode, cleanCode, gh, must, putBlob, putTree, putOne, getOne, getBlob, drop, putPairing, joinWith, repo };
 })();
 
 
